@@ -1,0 +1,236 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  PATIENT
+  DOCTOR
+}
+
+enum ReportType {
+  LAB_RESULT
+  IMAGING
+  DISCHARGE_SUMMARY
+  OTHER
+}
+
+enum ReportStatus {
+  DRAFT
+  UPLOADED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum TestCategory {
+  BLOOD_CHEMISTRY
+  HEMATOLOGY
+  MICROBIOLOGY
+  IMAGING
+  PATHOLOGY
+  URINALYSIS
+  OTHER
+}
+
+enum TestStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum AnalysisStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum QuestionStatus {
+  OPEN
+  ANSWERED
+  RESOLVED
+}
+
+enum ComparisonStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+model User {
+  id                    String          @id @default(uuid()) @db.Uuid
+  email                 String          @unique
+  passwordHash          String?
+  fullName              String?
+  role                  UserRole        @default(PATIENT)
+  isActive              Boolean         @default(true)
+  isEmailVerified      Boolean         @default(false)
+  googleId              String?         @unique
+  avatarUrl             String?
+  refreshToken          String?
+  emailVerificationToken String?
+  passwordResetToken    String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  reports               Report[]
+  aiAnalyses            AIAnalysis[]
+  doctorQuestions       DoctorQuestion[]
+  reportComparisons     ReportComparison[]
+  auditLogs             AuditLog[]
+
+  @@map("users")
+  @@index([email])
+  @@index([role])
+}
+
+model Report {
+  id                   String               @id @default(uuid()) @db.Uuid
+  userId               String               @db.Uuid
+  user                 User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title                String
+  reportType           ReportType           @default(OTHER)
+  filename             String?
+  cloudinaryPublicId   String?
+  storageUrl           String?
+  sourceLanguage       String               @default("en")
+  targetLanguage       String               @default("en")
+  status               ReportStatus         @default(UPLOADED)
+  extractedText        String?              @db.Text
+  translatedText       String?              @db.Text
+  summary              String?              @db.Text
+  metadata             Json?
+  uploadedAt           DateTime             @default(now())
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  medicalTests         MedicalTest[]
+  aiAnalyses           AIAnalysis[]
+  conversationHistory   ConversationHistory[]
+  doctorQuestions      DoctorQuestion[]
+  comparisonsAsSource  ReportComparison[]   @relation("ReportComparisonSource")
+  comparisonsAsTarget  ReportComparison[]   @relation("ReportComparisonTarget")
+  auditLogs            AuditLog[]
+
+  @@map("reports")
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model MedicalTest {
+  id               String       @id @default(uuid()) @db.Uuid
+  reportId         String       @db.Uuid
+  report           Report       @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  name             String
+  category         TestCategory @default(OTHER)
+  result           String?      @db.Text
+  unit             String?
+  referenceRange   String?
+  status           TestStatus   @default(PENDING)
+  notes            String?      @db.Text
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@map("medical_tests")
+  @@index([reportId])
+  @@index([category])
+}
+
+model AIAnalysis {
+  id               String         @id @default(uuid()) @db.Uuid
+  reportId         String         @db.Uuid
+  report           Report         @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  userId           String?        @db.Uuid
+  user             User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  analysisType     String         @default("translation")
+  status           AnalysisStatus @default(PENDING)
+  modelUsed        String?
+  promptText       String?        @db.Text
+  resultText       String?        @db.Text
+  confidenceScore  Decimal?       @db.Decimal(5, 4)
+  metadata         Json?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@map("ai_analyses")
+  @@index([reportId])
+  @@index([userId])
+  @@index([status])
+}
+
+model ConversationHistory {
+  id           String   @id @default(uuid()) @db.Uuid
+  reportId     String   @db.Uuid
+  report       Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  role         String
+  message      String   @db.Text
+  metadata     Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("conversation_history")
+  @@index([reportId, createdAt])
+}
+
+model DoctorQuestion {
+  id           String         @id @default(uuid()) @db.Uuid
+  reportId     String         @db.Uuid
+  report       Report         @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  userId       String?        @db.Uuid
+  user         User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  question     String         @db.Text
+  answer       String?        @db.Text
+  status       QuestionStatus @default(OPEN)
+  askedAt      DateTime       @default(now())
+  answeredAt   DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@map("doctor_questions")
+  @@index([reportId])
+  @@index([userId])
+  @@index([status])
+}
+
+model ReportComparison {
+  id                 String             @id @default(uuid()) @db.Uuid
+  sourceReportId     String             @db.Uuid
+  sourceReport       Report             @relation("ReportComparisonSource", fields: [sourceReportId], references: [id], onDelete: Cascade)
+  targetReportId     String             @db.Uuid
+  targetReport       Report             @relation("ReportComparisonTarget", fields: [targetReportId], references: [id], onDelete: Cascade)
+  createdByUserId    String?            @db.Uuid
+  createdByUser      User?              @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  comparisonSummary  String?            @db.Text
+  status             ComparisonStatus   @default(PENDING)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@map("report_comparisons")
+  @@unique([sourceReportId, targetReportId])
+  @@index([sourceReportId])
+  @@index([targetReportId])
+  @@index([createdByUserId])
+}
+
+model AuditLog {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String?   @db.Uuid
+  user        User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  reportId    String?   @db.Uuid
+  report      Report?   @relation(fields: [reportId], references: [id], onDelete: SetNull)
+  action      String
+  details     Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime  @default(now())
+
+  @@map("audit_logs")
+  @@index([userId, createdAt])
+  @@index([reportId, createdAt])
+  @@index([action])
+}
